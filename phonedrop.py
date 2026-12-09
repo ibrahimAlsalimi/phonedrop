@@ -2,6 +2,8 @@
 """
 phonedrop — send files from your phone to this computer over local Wi-Fi.
 
+Works on Linux, macOS and Windows with Python 3.9+ (standard library only).
+
 Run ``phonedrop [TARGET_DIR]``, open the printed URL (or scan the QR code) on
 your phone, pick files, and tap upload. Files land in TARGET_DIR.
 
@@ -62,7 +64,34 @@ PART_SUFFIX = ".part"
 # --------------------------------------------------------------------------- #
 
 _print_lock = threading.Lock()
-_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+IS_WINDOWS = os.name == "nt"
+
+
+def _enable_ansi_colors() -> bool:
+    """Return True if stdout is a terminal that understands ANSI colors.
+
+    macOS and Linux terminals always do. On Windows 10+ the console supports
+    them too, but only after ``ENABLE_VIRTUAL_TERMINAL_PROCESSING`` is switched
+    on, which we try here; if that fails we simply print without colors.
+    """
+    if os.environ.get("NO_COLOR") is not None or not sys.stdout.isatty():
+        return False
+    if not IS_WINDOWS:
+        return True
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
+    except Exception:  # very old Windows, unusual console hosts, ...
+        return False
+
+
+_COLOR = _enable_ansi_colors()
 
 
 def _c(text: str, code: str) -> str:
@@ -112,7 +141,18 @@ def detect_lan_ip() -> str:
 # --------------------------------------------------------------------------- #
 
 
-def sanitize_filename(raw: str) -> str:
+#: Characters Windows forbids in file names (/ and \ are stripped earlier).
+WINDOWS_FORBIDDEN_CHARS = set('<>:"|?*')
+
+#: Device names Windows reserves, with or without an extension ("CON.txt").
+WINDOWS_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def sanitize_filename(raw: str, windows: bool = IS_WINDOWS) -> str:
     """Turn an untrusted, client-supplied name into a safe plain file name.
 
     * Rejects (``ValueError``) names containing a null byte.
@@ -122,6 +162,10 @@ def sanitize_filename(raw: str) -> str:
     * Removes control characters and leading dots (no hidden files, no ``..``).
     * Shortens very long names while keeping the extension.
     * Rejects (``ValueError``) a name that ends up empty, such as ``..``.
+    * When *windows* is true (the default on Windows), also replaces the
+      characters ``< > : " | ? *`` with ``_``, drops trailing dots and
+      spaces, and prefixes reserved device names (``CON``, ``NUL.txt``, ...)
+      with ``_``, because Windows can't store those names as given.
     """
     if "\x00" in raw:
         raise ValueError("file name contains a null byte")
@@ -129,6 +173,9 @@ def sanitize_filename(raw: str) -> str:
     name = raw.replace("\\", "/").rsplit("/", 1)[-1]
     name = "".join(ch for ch in name if ch.isprintable())
     name = name.strip().lstrip(".").strip()
+    if windows:
+        name = "".join("_" if ch in WINDOWS_FORBIDDEN_CHARS else ch for ch in name)
+        name = name.rstrip(" .")
     if not name:
         raise ValueError("file name is empty or not allowed")
 
@@ -139,6 +186,9 @@ def sanitize_filename(raw: str) -> str:
         while stem and len((stem + ext).encode("utf-8")) > MAX_NAME_BYTES:
             stem = stem[:-1]
         name = (stem.rstrip() or "file") + ext
+
+    if windows and name.split(".", 1)[0].strip().upper() in WINDOWS_RESERVED_NAMES:
+        name = "_" + name
 
     # Defence in depth: after all of the above these can no longer occur.
     assert "/" not in name and name not in (".", "..")
@@ -173,11 +223,25 @@ def commit_upload(part_path: Path, directory: Path, name: str) -> Path:
         dest.unlink(missing_ok=True)
         raise ValueError("refusing to write outside the target directory")
     try:
-        os.replace(part_path, dest)  # atomic rename on the same file system
+        _replace_with_retry(part_path, dest)
     except OSError:
         dest.unlink(missing_ok=True)
         raise
     return dest
+
+
+def _replace_with_retry(src: Path, dst: Path, attempts: int = 10) -> None:
+    """``os.replace`` (an atomic rename on the same file system), retried
+    briefly on ``PermissionError``: on Windows, antivirus scanners and the
+    search indexer often hold a freshly written file open for a moment."""
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.2)
 
 
 # --------------------------------------------------------------------------- #
@@ -193,6 +257,9 @@ class PhoneDropServer(ThreadingHTTPServer):
     """A threaded HTTP server that knows its target folder and session token."""
 
     daemon_threads = True  # don't let a stalled upload block Ctrl+C
+    # SO_REUSEADDR means "quick restart" on Linux/macOS, but on Windows it
+    # lets another program bind the *same* port at the same time.
+    allow_reuse_address = not IS_WINDOWS
 
     def __init__(self, address, target_dir: Path, token: str, logger=log):
         self.target_dir = Path(target_dir)
@@ -698,6 +765,23 @@ def parse_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _make_output_unicode_safe() -> None:
+    """Never crash on symbols like ✓ when the output can't show them.
+
+    Redirected output (``phonedrop > log.txt``) is written as UTF-8. A legacy
+    console code page (e.g. cp1252 on older Windows setups) gets ``?`` instead
+    of a UnicodeEncodeError.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream.isatty():
+                stream.reconfigure(errors="replace")
+            else:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def _raise_keyboard_interrupt(signum, frame):
     raise KeyboardInterrupt
 
@@ -705,6 +789,7 @@ def _raise_keyboard_interrupt(signum, frame):
 def main(argv=None) -> int:
     """Entry point: set up the folder, start the server, print the banner."""
     args = parse_args(argv)
+    _make_output_unicode_safe()
 
     target = Path(args.target).expanduser().resolve()
     try:
@@ -747,7 +832,11 @@ def main(argv=None) -> int:
     print(f"  Phone and computer must be on the same network. Press {_c('Ctrl+C', '1')} to stop.")
     print(flush=True)  # show the banner now, even when stdout is a pipe/log
 
+    # Ctrl+C raises KeyboardInterrupt everywhere; treat "kill" (SIGTERM) and,
+    # on Windows, Ctrl+Break (SIGBREAK) the same way for a clean shutdown.
     signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, _raise_keyboard_interrupt)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
