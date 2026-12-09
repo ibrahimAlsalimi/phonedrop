@@ -49,6 +49,25 @@ class SanitizeFilenameTests(unittest.TestCase):
             phonedrop.sanitize_filename("a\x00.txt")
         self.assertEqual(phonedrop.sanitize_filename("a\nb\tc.txt"), "abc.txt")
 
+    def test_windows_rules(self):
+        cases = {
+            'a:b?.txt': "a_b_.txt",
+            'say "hi" <now> | later*.txt': "say _hi_ _now_ _ later_.txt",
+            "trailing dots. . ": "trailing dots",
+            "CON": "_CON",
+            "nul.txt": "_nul.txt",
+            "Com1.tar.gz": "_Com1.tar.gz",
+            "console.txt": "console.txt",  # only exact device names
+            "photo.jpg": "photo.jpg",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(phonedrop.sanitize_filename(raw, windows=True), expected)
+        with self.assertRaises(ValueError):
+            phonedrop.sanitize_filename(". . .", windows=True)
+
+    def test_posix_keeps_characters_windows_forbids(self):
+        self.assertEqual(phonedrop.sanitize_filename("12:30 a?.png", windows=False), "12:30 a?.png")
+
     def test_long_names_are_shortened_keeping_extension(self):
         name = phonedrop.sanitize_filename("x" * 500 + ".mp4")
         self.assertTrue(name.endswith(".mp4"))
