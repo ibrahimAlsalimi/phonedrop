@@ -383,22 +383,22 @@ class PhoneDropHandler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------- #
 
 FORBIDDEN_PAGE = """<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>phonedrop</title></head>
 <body style="font-family:system-ui,sans-serif;padding:2rem;text-align:center">
-<h1>🔒 الرابط غير صالح</h1>
-<p>افتح الرابط الكامل المطبوع في الطرفية (مع <bdi dir="ltr">?t=…</bdi>) أو امسح رمز QR.</p>
+<h1>🔒 Invalid link</h1>
+<p>Open the full URL printed in the terminal (including <code>?t=…</code>) or scan the QR code.</p>
 </body></html>
 """
 
 UPLOAD_PAGE = r"""<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>phonedrop · إرسال الملفات</title>
+<title>phonedrop · Send files</title>
 <style>
   :root {
     --bg: #f5f6f8; --card: #ffffff; --fg: #15181d; --muted: #667085;
@@ -416,7 +416,7 @@ UPLOAD_PAGE = r"""<!doctype html>
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--fg); line-height: 1.5;
-    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   main {
     max-width: 560px; margin: 0 auto;
@@ -472,20 +472,20 @@ UPLOAD_PAGE = r"""<!doctype html>
 </head>
 <body>
 <main>
-  <h1>📲 إرسال الملفات إلى الحاسوب</h1>
-  <p class="sub">اختر صورًا أو فيديوهات أو أي ملفات، ثم اضغط «رفع».</p>
+  <h1>📲 Send files to your computer</h1>
+  <p class="sub">Pick photos, videos or any files, then tap Upload.</p>
 
   <div class="stack">
     <input id="files" class="visually-hidden" type="file" multiple>
-    <label id="pick" for="files" class="btn btn-secondary" role="button">📁 اختر الملفات</label>
-    <button id="upload" class="btn btn-primary" type="button" disabled>⬆️ رفع</button>
+    <label id="pick" for="files" class="btn btn-secondary" role="button">📁 Choose files</label>
+    <button id="upload" class="btn btn-primary" type="button" disabled>⬆️ Upload</button>
   </div>
   <p id="picked" aria-live="polite"></p>
 
   <ul id="list"></ul>
   <div id="summary" role="status"></div>
 
-  <p class="hint">أبقِ الشاشة مفتوحة وهذه الصفحة ظاهرة حتى يكتمل الرفع.</p>
+  <p class="hint">Keep the screen on and this page open until uploads finish.</p>
 </main>
 
 <script>
@@ -502,10 +502,10 @@ UPLOAD_PAGE = r"""<!doctype html>
   var busy = false;
 
   var ERRORS = {
-    400: "اسم الملف غير مقبول",
-    403: "الرابط غير صالح — امسح رمز QR من جديد",
-    411: "تعذّر تحديد حجم الملف",
-    507: "لا توجد مساحة كافية على الحاسوب"
+    400: "File name not allowed",
+    403: "Invalid link — scan the QR code again",
+    411: "Could not determine the file size",
+    507: "Not enough disk space on the computer"
   };
 
   function fmtSize(bytes) {
@@ -525,7 +525,7 @@ UPLOAD_PAGE = r"""<!doctype html>
     queue = Array.prototype.slice.call(input.files || []);
     var total = queue.reduce(function (sum, f) { return sum + f.size; }, 0);
     picked.textContent = queue.length
-      ? "تم اختيار " + queue.length + " ملف (" + "⁦" + fmtSize(total) + "⁩" + ")"
+      ? queue.length + (queue.length === 1 ? " file" : " files") + " selected (" + fmtSize(total) + ")"
       : "";
     uploadBtn.disabled = queue.length === 0;
   });
@@ -564,9 +564,9 @@ UPLOAD_PAGE = r"""<!doctype html>
 
     function finish() {
       var failed = files.length - ok;
-      var text = "✅ تم رفع " + ok + " من " + files.length + " ملف — الحجم الكلي " +
-                 "⁦" + fmtSize(okBytes) + "⁩";
-      if (failed) text += " · ❌ فشل " + failed;
+      var text = "✅ Uploaded " + ok + " of " + files.length +
+                 (files.length === 1 ? " file" : " files") + " · " + fmtSize(okBytes) + " total";
+      if (failed) text += " · ❌ " + failed + " failed";
       summary.textContent = text;
       summary.className = "show";
       queue = [];
@@ -632,16 +632,16 @@ UPLOAD_PAGE = r"""<!doctype html>
           item.right.textContent = secs.toFixed(1) + "s";
           if (data.name && data.name !== file.name) {
             item.note.innerHTML = "";
-            item.note.appendChild(document.createTextNode("حُفظ باسم "));
+            item.note.appendChild(document.createTextNode("Saved as "));
             item.note.appendChild(el("bdi", "ltr", data.name));
           }
           resolve(true);
         } else {
-          fail(item, (ERRORS[xhr.status] || "فشل الرفع") + " (HTTP " + xhr.status + ")");
+          fail(item, (ERRORS[xhr.status] || "Upload failed") + " (HTTP " + xhr.status + ")");
           resolve(false);
         }
       };
-      xhr.onerror = function () { fail(item, "انقطع الاتصال بالحاسوب"); resolve(false); };
+      xhr.onerror = function () { fail(item, "Connection to the computer was lost"); resolve(false); };
       xhr.ontimeout = xhr.onerror;
       xhr.send(file);
     });

@@ -42,7 +42,7 @@ You want a few photos or a video from your phone on your laptop **right now**.
 - 🛡️ **Safe file names.** Paths are stripped and `..`, `/` and null bytes are blocked, so nothing is ever written outside the target folder.
 - ♻️ **Never overwrites.** `photo.jpg` → `photo (1).jpg` → `photo (2).jpg` …
 - 🧩 **No half files.** Data goes to a hidden `.part` file and is renamed only when the upload completes.
-- 📱 **Mobile-first page.** Arabic (RTL) UI, dark mode, large tap targets, multi-select from the gallery or the Files app.
+- 📱 **Mobile-first page.** Clean English UI, dark mode, large tap targets, multi-select from the gallery or the Files app.
 - 📊 **Live feedback.** Per-file progress bar, percentage and speed, then ✓/✗, and a summary at the end.
 - 🖥️ **Useful terminal log.** For each file: name, size, time taken, speed and the sender's IP.
 - 🐍 **Zero dependencies.** Python 3.10+ standard library only. QR code support is optional.
@@ -55,7 +55,7 @@ cd phonedrop
 python3 phonedrop.py ~/Downloads/phone
 ```
 
-Open the printed URL on your phone (same Wi-Fi), tap **اختر الملفات** (*Choose files*), then **رفع** (*Upload*).
+Open the printed URL on your phone (same Wi-Fi), tap **Choose files**, then **Upload**.
 
 ## Installation
 
@@ -274,7 +274,7 @@ The tests start a real server on a free port and check the token check, no-overw
 - [ ] **HTTPS** with a self-signed certificate (fingerprint shown in the terminal)
 - [ ] **Drag & drop** on the page, for sending from another laptop
 - [ ] Resumable uploads for very large files on flaky Wi-Fi
-- [ ] English UI / automatic language from the browser
+- [ ] Translations (e.g. Arabic with RTL), picked automatically from the browser language
 - [ ] Optional one-time token (expires after the first session)
 - [ ] Clipboard/text snippets ("send this link to my laptop")
 

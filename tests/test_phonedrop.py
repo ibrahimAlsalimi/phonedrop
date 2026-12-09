@@ -115,7 +115,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/?t=nope")[0], 403)
         status, body = self.request("GET", f"/?t={self.token}")
         self.assertEqual(status, 200)
-        self.assertIn(b'dir="rtl"', body)
+        self.assertIn(b'<html lang="en">', body)
+        self.assertIn(b"Choose files", body)
         # Everything is embedded: no external scripts, styles or images.
         self.assertNotRegex(body, rb"(src|href)=[\"']?https?:")
 
